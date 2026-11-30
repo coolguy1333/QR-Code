@@ -10,7 +10,7 @@
     },
     {
       "name": "ADMIN_EMAILS",
-      "description": "Optional. Comma-separated email addresses that become administrators when they register. The very first account created is always an administrator."
+      "description": "Optional. Comma-separated email addresses that become administrators when they register. The first administrator is created with the one-time setup code printed in the app's log on first run (also saved as setup-code in the data folder)."
     }
   ]
 }
