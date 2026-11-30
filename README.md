@@ -69,3 +69,11 @@ curl -o qr.png "$URL/api/render?data=https://example.com&format=png&size=512&dot
 ```
 
 Full reference is shown in the app under **API & integrations**.
+
+## Releases
+
+Versions (`vMAJOR.MINOR.PATCH`) and GitHub releases are made automatically by [release-please](https://github.com/googleapis/release-please):
+
+- Start every commit message and PR title with `fix:` (patch) or `feat:` (minor); use `feat!:` or a `BREAKING CHANGE:` footer for breaking changes. `docs:`, `chore:`, `ci:`, `test:`, `refactor:`, `perf:` and `build:` don't trigger a release. CI checks this on every PR.
+- Merge PRs with a **merge commit** (not squash), so every commit on the branch reaches `main` as written.
+- release-please keeps one open release PR with the next version and changelog. Merge it when you want to ship: it bumps `package.json`, tags `vX.Y.Z` and publishes the release.
