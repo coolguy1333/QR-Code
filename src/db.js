@@ -138,6 +138,13 @@ CREATE TABLE IF NOT EXISTS audit (
 CREATE INDEX IF NOT EXISTS audit_ts ON audit(ts DESC);
 `);
 
+// ---------- migrations (additive, safe on existing databases) ----------
+const hasColumn = (table, col) => db.prepare(`PRAGMA table_info(${table})`).all().some(c => c.name === col);
+if (!hasColumn('domains', 'verified_at')) {
+  db.exec('ALTER TABLE domains ADD COLUMN verified_at INTEGER');
+  db.exec('UPDATE domains SET verified_at = created_at WHERE verified = 1');
+}
+
 const cache = new Map();
 const stmt = sql => { let s = cache.get(sql); if (!s) { s = db.prepare(sql); cache.set(sql, s); } return s; };
 

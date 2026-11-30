@@ -7,7 +7,10 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
-ENV NODE_ENV=production
+ENV NODE_ENV=production \
+    DATA_DIR=/data \
+    PORT=8080 \
+    HOST=0.0.0.0
 
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force

@@ -223,7 +223,7 @@ export default async function render(root, { params, opts, query }) {
           field('Custom link (optional)', h('input', { class: 'input', value: S.slug, maxlength: 32, placeholder: 'my-promo', oninput: e => { S.slug = e.target.value.toLowerCase().replace(/[^a-z0-9_-]/g, ''); e.target.value = S.slug; refresh(); } }), 'Letters, numbers, dash. 4–32 characters.')) : null,
         h('div', { class: 'two' },
           field('Expires on', h('input', { class: 'input', type: 'datetime-local', value: S.expiresAt, oninput: e => { S.expiresAt = e.target.value; } }), 'Leave empty to never expire.'),
-          field(existing?.hasPassword ? 'Password (set — type to change)' : 'Password protection', h('input', { class: 'input', type: 'password', value: S.password, autocomplete: 'new-password', placeholder: existing?.hasPassword ? '••••••' : 'Optional', oninput: e => { S.password = e.target.value; } }), existing?.hasPassword ? null : 'Visitors must enter it before the content opens.')),
+          field(existing?.hasPassword ? 'Password (set — type to change)' : 'Password protection', h('input', { class: 'input', type: 'password', value: S.password, autocomplete: 'new-password', placeholder: existing?.hasPassword ? '••••••' : 'Optional', oninput: e => { S.password = e.target.value; } }), existing?.hasPassword ? 'At least 8 characters.' : 'At least 8 characters. Visitors must enter it before the content opens.')),
         existing?.hasPassword ? h('label', { class: 'check' }, h('input', { type: 'checkbox', onchange: e => { S.clearPassword = e.target.checked; } }), 'Remove password protection') : null,
         existing ? h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: S.status === 'active', disabled: lockedBlocked, onchange: e => { S.status = e.target.checked ? 'active' : 'paused'; } }), lockedBlocked ? 'Disabled by an administrator' : 'Code is active (untick to pause scans)') : null) : null,
       h('div', { class: 'row', style: { marginTop: '8px' } },
@@ -241,7 +241,10 @@ export default async function render(root, { params, opts, query }) {
     };
     if (S.dynamic) {
       body.expiresAt = S.expiresAt ? new Date(S.expiresAt).getTime() : null;
-      if (S.password) body.password = S.password;
+      if (S.password) {
+        if (S.password.length < 8) { btn.disabled = false; return toast('Code passwords need at least 8 characters.', 'bad'); }
+        body.password = S.password;
+      }
       if (S.clearPassword) body.clearPassword = true;
       if (existing) body.status = S.status;
       else { body.domainId = S.domainId === '' ? null : Number(S.domainId); if (S.slug) body.slug = S.slug; }

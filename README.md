@@ -18,20 +18,40 @@ A free, self-hosted QR code site: generator, dynamic codes with analytics, bulk 
 | **Scanner** | Camera or image upload, runs entirely in the browser |
 | **Admin** | Overview, users (approve, suspend, roles, per-user limits, password reset, sign-out-everywhere, delete), all codes (block/delete), abuse reports, site-wide domains, settings (registration mode, limits, announcement, blocked destination hosts, retention), audit log |
 
-The first account that registers becomes the administrator. Public sign-up is **closed by default**: visitors can use the generator and scanner without an account, only the admin signs in (and adds other users, or opens registration, in **Admin**).
+**First run:** when there is no account yet, the server prints a one-time **setup code** in its log (also saved as `setup-code` in the data folder). Open the site, choose **Create account** and enter the code: that account becomes the administrator. Emails listed in `ADMIN_EMAILS` also become administrators when they register. Public sign-up is **closed by default**: visitors can use the generator and scanner without an account, only the admin signs in (and adds other users, or opens registration, in **Admin**).
 
 ## Deploy on WebManager
 
 1. Enable app hosting on the server (`sudo bash deploy/debian/enable-apps.sh` in WebManager) and make sure you have a deployment domain.
 2. In WebManager add this repository under **Sources**, choose the folder, and click **Deploy as an app**.
 3. Optionally set `SITE_NAME` and `ADMIN_EMAILS` on the **Variables** page.
-4. Open the app's address and register: you are the administrator.
+4. Copy the setup code from the app's log, open the app's address and create your account with it: you are the administrator.
 
 Data (SQLite database, uploaded files, signing key) lives in `/data`, which WebManager backs up before each restart.
 
 **Custom short domains:** add the hostname as a domain alias of the app in WebManager, then add it under **Admin → Domains** (site-wide) or let users add their own (TXT-record verified). On those hostnames only short links resolve; the dashboard and API stay on the main address.
 
-**Location analytics:** country is resolved from the visitor IP with a bundled database, or from CDN headers (`CF-IPCountry` etc.) when present. City needs a geo-aware proxy such as Cloudflare with "Add visitor location headers".
+**Location analytics:** country is resolved from the visitor IP with a bundled database. Behind Cloudflare, set `TRUST_CLOUDFLARE=true` to use Cloudflare's country (and city, with "Add visitor location headers") and `CF-Connecting-IP`; leave it off otherwise, since anyone can send those headers.
+
+**Unverified custom domains** that users add are removed after 7 days if their TXT record was never verified.
+
+## Run with Docker
+
+```bash
+docker build -t qr-studio .
+docker run -d --name qr-studio -p 8080:8080 -v qr-data:/data \
+  -e PUBLIC_URL=https://qr.example.com qr-studio
+docker logs qr-studio        # shows the first-run setup code
+```
+
+Or with Docker Compose (see [`docker-compose.yml`](docker-compose.yml)):
+
+```bash
+docker compose up -d --build
+docker compose logs qr-studio   # setup code
+```
+
+Put a reverse proxy with HTTPS (Caddy, Nginx, Traefik…) in front and set `PUBLIC_URL` to the public address, plus `TRUST_PROXY=true` so client IPs come from the proxy. All data lives in the `/data` volume: back it up.
 
 ## Run locally
 
@@ -49,6 +69,8 @@ Requires Node ≥ 22.13 (uses the built-in `node:sqlite`). Server-side PNG/JPG r
 | `DATA_DIR` | `./data` | Persistent storage |
 | `PUBLIC_URL` | derived | Public base URL used inside dynamic QR codes |
 | `TRUST_PROXY` | `false` | Trust `X-Real-IP` / `X-Forwarded-*` (set by WebManager) |
+| `TRUST_PROXY_HOPS` | `0` | With `TRUST_PROXY`: number of proxies that append to `X-Forwarded-For`; the client IP is taken that many entries from the right. `0` uses `X-Real-IP`, then the left-most entry |
+| `TRUST_CLOUDFLARE` | `false` | Trust `CF-Connecting-IP` and Cloudflare location headers. Only when all traffic comes through Cloudflare |
 | `SITE_NAME` | `QR Studio` | Default site name |
 | `ADMIN_EMAILS` | – | Emails that become admin on registration |
 
@@ -57,7 +79,9 @@ Requires Node ≥ 22.13 (uses the built-in `node:sqlite`). Server-side PNG/JPG r
 - Passwords: scrypt. Sessions: random tokens stored hashed, `HttpOnly; SameSite=Lax`. State-changing requests need a same-origin `X-Requested-With` header (API keys use `Authorization: Bearer`).
 - Strict CSP (no inline scripts), user text is always escaped, only `http(s)`/`mailto`/`tel` links are accepted.
 - Webhooks only call public `https` hosts (private/loopback ranges are refused).
-- Scan IPs are stored only as a keyed hash; bots are not counted.
+- Scan IPs are stored only as a keyed (HMAC) hash; bots are not counted, and one IP can add at most 10 scans per code every 10 minutes.
+- The first administrator can only be created with the setup code from the server log.
+- Webhooks connect to the exact address that passed the public-IP check (no DNS rebinding).
 - Hosted files are served with `nosniff`; only PDFs and images render inline.
 
 ## API quick start

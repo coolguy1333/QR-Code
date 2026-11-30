@@ -1,6 +1,9 @@
 import { get, all, run, tx, settings, audit } from './db.js';
 import { config } from './config.js';
-import { token, sha256, hashPassword, verifyPassword, passwordProblem } from './security.js';
+import { token, sha256, hashPassword, verifyPassword, passwordProblem, safeEqual } from './security.js';
+import { randomBytes } from 'node:crypto';
+import { existsSync, readFileSync, writeFileSync, rmSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { HttpError, bad, parseCookies, setCookie } from './http.js';
 import { isEmail } from '../public/js/qr-content.js';
 
@@ -70,20 +73,47 @@ export function normEmail(e) {
 
 const cleanName = n => String(n ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 80);
 
-export async function createUser({ email, name, password, role, status }, actor = null) {
+// ---------- first-run setup code ----------
+// Until the first account exists, claiming it needs a one-time code that is printed in the
+// server log (and kept in DATA_DIR/setup-code), so a stranger can't race the owner to admin.
+const SETUP_FILE = resolve(config.dataDir, 'setup-code');
+const hasUsers = () => get('SELECT COUNT(*) AS n FROM users').n > 0;
+const normCode = c => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+export function setupCode() {
+  if (hasUsers()) { try { rmSync(SETUP_FILE, { force: true }); } catch { /* ignore */ } return null; }
+  if (existsSync(SETUP_FILE)) {
+    const c = readFileSync(SETUP_FILE, 'utf8').trim();
+    if (c) return c;
+  }
+  const raw = Array.from(randomBytes(12), b => 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'[b % 31]).join('');
+  const code = raw.match(/.{4}/g).join('-');
+  writeFileSync(SETUP_FILE, code + '\n', { mode: 0o600 });
+  return code;
+}
+
+export function checkSetupCode(input) {
+  const code = setupCode();
+  return !!code && safeEqual(normCode(input), normCode(code));
+}
+
+export async function createUser({ email, name, password, role, status, setupOk = false }, actor = null) {
   email = normEmail(email);
   const problem = passwordProblem(password, email);
   if (problem) throw bad(problem);
   const hash = await hashPassword(password);
   try {
-    return tx(() => {
+    const user = tx(() => {
       const first = get('SELECT COUNT(*) AS n FROM users').n === 0;
+      if (first && !setupOk) throw new HttpError(403, 'Enter the setup code from the server log to create the first administrator.');
       const r = run('INSERT INTO users(email,name,pass_hash,role,status,created_at) VALUES(?,?,?,?,?,?)',
         email, cleanName(name) || email.split('@')[0], hash,
         role || (first || config.adminEmails.includes(email) ? 'admin' : 'user'),
         status || 'active', Date.now());
       return get('SELECT * FROM users WHERE id = ?', r.lastInsertRowid);
     });
+    setupCode(); // removes the code file once the first account exists
+    return user;
   } catch (e) {
     if (/UNIQUE/.test(String(e.message))) throw new HttpError(409, 'That email is already registered.');
     throw e;

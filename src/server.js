@@ -1,7 +1,7 @@
 import http from 'node:http';
 import { config } from './config.js';
 import { get, db, settings } from './db.js';
-import { authenticate } from './auth.js';
+import { authenticate, setupCode } from './auth.js';
 import { api, cleanupOrphans } from './api.js';
 import { handleScan, handleUnlock, handleReportForm, handleReportSubmit, renderNotFound } from './public.js';
 import {
@@ -101,7 +101,7 @@ const server = http.createServer(async (req, res) => {
     await dispatch(req, res);
   } catch (e) {
     if (res.headersSent) { res.end(); return; }
-    if (e instanceof HttpError) {
+    if (e instanceof HttpError || (Number.isInteger(e?.status) && e.status >= 400 && e.status < 600)) {
       if (req.url.startsWith('/api/')) return sendJson(res, e.status, { error: e.message, ...(e.extra || {}) });
       return sendHtml(res, e.status, `<p>${e.message.replace(/[<>&]/g, '')}</p>`);
     }
@@ -119,6 +119,10 @@ server.listen(config.port, config.host, () => {
 });
 
 cleanupOrphans();
+const firstRunCode = setupCode();
+if (firstRunCode) {
+  console.log(`\n  No administrator yet. Open the site, choose "Create account" and enter this setup code:\n\n      ${firstRunCode}\n\n  (It is also saved in ${config.dataDir}/setup-code.)\n`);
+}
 const timer = setInterval(() => { try { cleanupOrphans(); } catch (e) { console.error('cleanup failed', e.message); } }, 3600_000);
 timer.unref();
 
