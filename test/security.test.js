@@ -9,7 +9,7 @@ import net from 'node:net';
 const dir = mkdtempSync(join(tmpdir(), 'qr-unit-'));
 process.env.DATA_DIR = dir;
 const { config } = await import('../src/config.js');
-const { clientIp } = await import('../src/http.js');
+const { clientIp, cleanIp, MAX_IP_LENGTH } = await import('../src/http.js');
 const { privateAddr, checkWebhookUrl, post } = await import('../src/webhooks.js');
 const { geoFor, recordScan, SCAN_LIMIT } = await import('../src/analytics.js');
 const { db, run, get, all } = await import('../src/db.js');
@@ -43,6 +43,39 @@ test('client IP: TRUST_CLOUDFLARE uses CF-Connecting-IP', () => {
   assert.equal(withConfig({ trustCloudflare: true }, () => clientIp(req({ 'cf-connecting-ip': '9.9.9.9' }))), '9.9.9.9');
 });
 
+test('client IP: junk forwarded headers fall back to the socket address', () => {
+  const junk = ['not-an-ip', '1.2.3.4<script>', '999.1.1.1', 'example.com', '1.2.3.4:443', ' ', 'unknown'];
+  for (const v of junk) {
+    assert.equal(withConfig({ trustCloudflare: true }, () => clientIp(req({ 'cf-connecting-ip': v }))), '10.0.0.9', `cf: ${v}`);
+    assert.equal(withConfig({ trustProxy: true }, () => clientIp(req({ 'x-real-ip': v }))), '10.0.0.9', `x-real-ip: ${v}`);
+    assert.equal(withConfig({ trustProxy: true }, () => clientIp(req({ 'x-forwarded-for': `${v}, 3.3.3.3` }))), '10.0.0.9', `xff: ${v}`);
+    // Blank entries are dropped before counting hops, so only test real junk there.
+    if (v.trim()) assert.equal(withConfig({ trustProxy: true, trustProxyHops: 1 }, () => clientIp(req({ 'x-forwarded-for': `1.1.1.1, ${v}` }))), '10.0.0.9', `hops: ${v}`);
+  }
+});
+
+test('client IP: very long headers are ignored without being parsed', () => {
+  const long = '1'.repeat(100_000);
+  const longV6 = 'a:'.repeat(5000) + ':1';
+  for (const v of [long, longV6, '1.2.3.4' + ' '.repeat(10) + 'x'.repeat(MAX_IP_LENGTH)]) {
+    const t = performance.now();
+    assert.equal(withConfig({ trustCloudflare: true }, () => clientIp(req({ 'cf-connecting-ip': v }))), '10.0.0.9');
+    assert.equal(withConfig({ trustProxy: true }, () => clientIp(req({ 'x-forwarded-for': v }))), '10.0.0.9');
+    assert.ok(performance.now() - t < 50, 'long header handled quickly');
+  }
+  assert.equal(cleanIp('x'.repeat(MAX_IP_LENGTH + 1)), '');
+  // Surrounding whitespace is trimmed before the length check.
+  assert.equal(cleanIp(`  ${'1.2.3.4'}  `), '1.2.3.4');
+});
+
+test('client IP: valid IPv6 addresses are accepted from forwarded headers', () => {
+  assert.equal(withConfig({ trustCloudflare: true }, () => clientIp(req({ 'cf-connecting-ip': ' 2606:4700:4700::1111 ' }))), '2606:4700:4700::1111');
+  assert.equal(withConfig({ trustProxy: true }, () => clientIp(req({ 'x-real-ip': '2001:db8::1' }))), '2001:db8::1');
+  assert.equal(withConfig({ trustProxy: true }, () => clientIp(req({ 'x-forwarded-for': '2001:db8::2, 10.0.0.1' }))), '2001:db8::2');
+  assert.equal(withConfig({ trustProxy: true, trustProxyHops: 1 }, () => clientIp(req({ 'x-forwarded-for': '6.6.6.6, ::ffff:203.0.113.5' }))), '::ffff:203.0.113.5');
+  assert.equal(cleanIp('fe80::1%eth0'), 'fe80::1%eth0');
+});
+
 test('webhooks: private, benchmark and NAT64 addresses are refused', async () => {
   for (const ip of ['10.1.2.3', '127.0.0.1', '169.254.169.254', '172.20.0.1', '192.168.1.1', '100.64.0.1', '198.18.0.1', '198.19.255.255', '0.0.0.0', '224.0.0.1', '::1', 'fd00::1', 'fe80::1', '::ffff:10.0.0.1', '64:ff9b::a00:1', '64:ff9b::808:808']) {
     assert.equal(privateAddr(ip), true, ip);
@@ -69,6 +102,38 @@ test('scans: Cloudflare location headers only with TRUST_CLOUDFLARE', () => {
   const r = req({ 'cf-ipcountry': 'DE', 'cf-ipcity': 'Berlin' });
   assert.deepEqual(geoFor(r, ''), { country: '', city: '', region: '' });
   assert.deepEqual(withConfig({ trustCloudflare: true }, () => geoFor(r, '')), { country: 'DE', city: 'Berlin', region: '' });
+});
+
+test('scans: country lookup only sees validated addresses and copes with no match', async () => {
+  const { createRequire } = await import('node:module');
+  const require = createRequire(import.meta.url);
+  let geoip;
+  try { geoip = require('geoip-country'); } catch { return; } // optional dependency
+  const seen = [];
+  const orig = geoip.lookup;
+  geoip.lookup = ip => { seen.push(ip); return orig.call(geoip, ip); };
+  try {
+    assert.equal(geoFor(req({}), 'not-an-ip').country, '');
+    assert.equal(geoFor(req({}), '9'.repeat(5000)).country, '');
+    assert.deepEqual(seen, [], 'junk never reaches the lookup');
+    assert.equal(geoFor(req({}), '10.0.0.1').country, '', 'private address: no country, no error');
+    assert.equal(geoFor(req({}), '8.8.8.8').country, 'US');
+    assert.equal(geoFor(req({}), '2001:4860:4860::8888').country, 'US');
+  } finally { geoip.lookup = orig; }
+});
+
+test('deps: the country lookup works without loading ip-address (overridden to a fixed version)', async () => {
+  const { createRequire } = await import('node:module');
+  const require = createRequire(import.meta.url);
+  let geoip;
+  try { geoip = require('geoip-country'); } catch { return; }
+  assert.equal(geoip.lookup('8.8.8.8')?.country, 'US');
+  const loaded = Object.keys(require.cache).filter(k => /[\\/]node_modules[\\/]ip-address[\\/]/.test(k));
+  assert.deepEqual(loaded, [], 'geoip-country\'s lookup path never requires ip-address');
+  // The override must resolve to a release past every advisory (<= 10.7.3 is vulnerable).
+  const { version } = require('ip-address/package.json');
+  const [maj, min, pat] = version.split('.').map(Number);
+  assert.ok(maj > 10 || (maj === 10 && (min > 7 || (min === 7 && pat > 3))), `ip-address ${version}`);
 });
 
 test('scans: visitor is a keyed hash and each IP is rate-limited per code', () => {

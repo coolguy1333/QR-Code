@@ -1,6 +1,7 @@
 import { readFileSync, statSync, existsSync } from 'node:fs';
 import { resolve, extname, normalize, sep, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isIP } from 'node:net';
 import { config } from './config.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -13,10 +14,24 @@ export const bad = m => new HttpError(400, m);
 export const forbidden = (m = 'You do not have access to that.') => new HttpError(403, m);
 export const notFound = (m = 'Not found.') => new HttpError(404, m);
 
-export function clientIp(req) {
+// Longest textual IPv6 address with a zone id is well under this; anything longer is junk.
+export const MAX_IP_LENGTH = 64;
+
+/** Returns the trimmed address when it is a literal IPv4 or IPv6 address, otherwise ''. */
+export function cleanIp(value) {
+  if (value == null) return '';
+  const v = String(value).trim();
+  if (!v || v.length > MAX_IP_LENGTH) return '';
+  return isIP(v) ? v : '';
+}
+
+// Forwarded headers are only used when they hold a real address; anything else (junk, an
+// over-long value, a hostname) falls back to the socket address so it can't reach rate-limit
+// keys or the country lookup.
+function forwardedIp(req) {
   if (config.trustCloudflare) {
     const cf = req.headers['cf-connecting-ip'];
-    if (cf) return String(cf).trim();
+    if (cf) return cleanIp(cf);
   }
   if (config.trustProxy) {
     if (config.trustProxyHops > 0) {
@@ -24,15 +39,19 @@ export function clientIp(req) {
       // the entry `hops` positions from the right; anything further left can be forged.
       const chain = String(req.headers['x-forwarded-for'] || '').split(',').map(s => s.trim()).filter(Boolean);
       const ip = chain[chain.length - config.trustProxyHops];
-      if (ip) return ip;
-      return chain[0] || req.socket.remoteAddress || '';
+      if (ip) return cleanIp(ip);
+      return cleanIp(chain[0]);
     }
     const r = req.headers['x-real-ip'];
-    if (r) return String(r).trim();
+    if (r) return cleanIp(r);
     const x = req.headers['x-forwarded-for'];
-    if (x) return String(x).split(',')[0].trim();
+    if (x) return cleanIp(String(x).split(',')[0]);
   }
-  return req.socket.remoteAddress || '';
+  return '';
+}
+
+export function clientIp(req) {
+  return forwardedIp(req) || req.socket.remoteAddress || '';
 }
 
 export const hostOf = req => String(req.headers['x-forwarded-host'] && config.trustProxy ? req.headers['x-forwarded-host'] : req.headers.host || '').split(',')[0].trim().toLowerCase().replace(/:\d+$/, '');
