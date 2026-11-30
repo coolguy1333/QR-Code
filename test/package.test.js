@@ -13,3 +13,12 @@ test('package-lock.json root matches package.json', () => {
   assert.deepEqual(root.dependencies || {}, pkg.dependencies || {});
   assert.deepEqual(root.optionalDependencies || {}, pkg.optionalDependencies || {});
 });
+
+test('webmanager.json lists no variables WebManager sets itself', () => {
+  const wm = JSON.parse(readFileSync(new URL('../webmanager.json', import.meta.url)));
+  const reserved = ['PORT', 'HOST', 'DATA_DIR', 'PUBLIC_URL', 'TRUST_PROXY', 'WEBMANAGER_APP_ID'];
+  for (const e of wm.env || []) assert.ok(!reserved.includes(e.name), `${e.name} must not be listed`);
+  const admins = (wm.env || []).find(e => e.name === 'ADMIN_EMAILS');
+  assert.match(admins.description, /setup code/);
+  assert.doesNotMatch(admins.description, /first account created is always/);
+});
