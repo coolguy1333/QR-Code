@@ -7,3 +7,7 @@ test
 .env.*
 Dockerfile
 .dockerignore
+.github
+commitlint.config.mjs
+release-please-config.json
+.release-please-manifest.json
