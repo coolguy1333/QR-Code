@@ -2,6 +2,7 @@ import { createRequire } from 'node:module';
 import { all, get, run } from './db.js';
 import { hmac, rateLimit } from './security.js';
 import { config } from './config.js';
+import { cleanIp } from './http.js';
 
 const require = createRequire(import.meta.url);
 let geoip = null;
@@ -41,7 +42,9 @@ export function geoFor(req, ip) {
   const cf = config.trustCloudflare;
   let country = cf ? hdr(req, 'cf-ipcountry').toUpperCase() : '';
   if (!/^[A-Z]{2}$/.test(country) || country === 'XX' || country === 'T1') country = '';
-  if (!country && geoip && ip) { try { country = geoip.lookup(ip)?.country || ''; } catch { /* ignore */ } }
+  // Only a literal IP address ever reaches the lookup library.
+  const addr = cleanIp(ip);
+  if (!country && geoip && addr) { try { country = geoip.lookup(addr)?.country || ''; } catch { /* ignore */ } }
   const dec = s => { try { return decodeURIComponent(s); } catch { return s; } };
   const city = cf ? dec(hdr(req, 'cf-ipcity')).slice(0, 80) : '';
   const region = cf ? dec(hdr(req, 'cf-region') || hdr(req, 'cf-region-code')).slice(0, 80) : '';

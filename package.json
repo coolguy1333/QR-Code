@@ -18,7 +18,10 @@
   },
   "optionalDependencies": {
     "@resvg/resvg-js": "2.6.2",
-    "geoip-country": "^5.0.202610210158",
+    "geoip-country": "^5.0.202611280456",
     "jpeg-js": "0.4.4"
+  },
+  "overrides": {
+    "ip-address": "^10.7.7"
   }
 }
