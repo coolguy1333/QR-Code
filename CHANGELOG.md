@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.0.3](https://github.com/coolguy1333/QR-Code/compare/v1.0.2...v1.0.3) (2026-11-30)
+
+
+### Bug Fixes
+
+* **deps:** validate IPs before the country lookup and clear npm audit ([fe93dc5](https://github.com/coolguy1333/QR-Code/commit/fe93dc51226efd3fbf14d313588d1f3413aa7168))
+* only accept real IP addresses from forwarded headers ([caae5f6](https://github.com/coolguy1333/QR-Code/commit/caae5f64e91c14fa023bf81020576a56350efa3a))
+* validate client IPs and clear npm audit ([b970b9b](https://github.com/coolguy1333/QR-Code/commit/b970b9bc2c4f63c10eac2bf290facbf005c06686))
+
 ## [1.0.2](https://github.com/coolguy1333/QR-Code/compare/v1.0.1...v1.0.2) (2026-11-30)
 
 
