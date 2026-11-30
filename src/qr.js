@@ -19,8 +19,13 @@ const FONT_CANDIDATES = [
 import { existsSync } from 'node:fs';
 const fontFiles = FONT_CANDIDATES.filter(existsSync);
 
+const httpError = (status, message) => Object.assign(new Error(message), { status });
+
+export const FORMATS = ['svg', 'png', 'jpg', 'jpeg', 'pdf', 'eps'];
+
+/** Too much data for a QR code is the caller's mistake: report it as 400, not 500. */
 export function matrixFor(text, ecc) {
-  return makeMatrix(qrcode, text, ecc);
+  try { return makeMatrix(qrcode, text, ecc); } catch (e) { throw httpError(400, e.message); }
 }
 
 export function sceneFor(text, style) {
@@ -52,21 +57,20 @@ function logoPixels(scene) {
  * @returns {{type:string, body:Buffer|string}}
  */
 export function renderQR(text, style, { format = 'svg', size = 1024, sizeMm = 50 } = {}) {
+  format = String(format).toLowerCase();
+  if (!FORMATS.includes(format)) throw httpError(400, 'Unknown format. Use svg, png, jpg, pdf or eps.');
+  if ((format === 'png' || format === 'jpg' || format === 'jpeg') && !resvgMod) throw httpError(501, 'PNG/JPG rendering is not available on this server. Use svg, pdf or eps.');
+  if ((format === 'jpg' || format === 'jpeg') && !jpegMod) throw httpError(501, 'JPG rendering is not available on this server.');
+  size = Math.min(4096, Math.max(64, Math.round(Number(size) || 1024)));
+  sizeMm = Math.min(1000, Math.max(10, Number(sizeMm) || 50));
   const scene = sceneFor(text, style);
-  size = Math.min(4096, Math.max(64, Math.round(size)));
   if (format === 'svg') return { type: 'image/svg+xml; charset=utf-8', body: sceneToSVG(scene, { px: size }) };
   if (format === 'pdf') return { type: 'application/pdf', body: Buffer.from(sceneToPDF(scene, { sizeMm, logoPixels: logoPixels(scene) })) };
   if (format === 'eps') return { type: 'application/postscript', body: Buffer.from(sceneToEPS(scene, { sizeMm, logoPixels: logoPixels(scene) }), 'latin1') };
-  if (!resvgMod) {
-    const e = new Error('PNG/JPG rendering is not available on this server. Use svg, pdf or eps.');
-    e.status = 501;
-    throw e;
-  }
   const svg = sceneToSVG(scene, { px: size });
   const out = resvgRender(svg, size);
   if (format === 'png') return { type: 'image/png', body: out.asPng() };
-  if (format === 'jpg' || format === 'jpeg') {
-    if (!jpegMod) { const e = new Error('JPG rendering is not available on this server.'); e.status = 501; throw e; }
+  {
     const px = out.pixels;
     const rgba = Buffer.alloc(px.length);
     for (let i = 0; i < px.length; i += 4) { // flatten transparency onto white
@@ -75,9 +79,6 @@ export function renderQR(text, style, { format = 'svg', size = 1024, sizeMm = 50
     }
     return { type: 'image/jpeg', body: jpegMod.encode({ data: rgba, width: out.width, height: out.height }, 92).data };
   }
-  const e = new Error('Unknown format. Use svg, png, jpg, pdf or eps.');
-  e.status = 400;
-  throw e;
 }
 
 export function rasterPixels(text, style, width = 600) {

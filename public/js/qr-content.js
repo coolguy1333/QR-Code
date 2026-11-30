@@ -191,7 +191,9 @@ export function safeUrl(u, { schemes = ['http', 'https'] } = {}) {
   let parsed;
   try { parsed = new URL(s); } catch { throw new Error('That does not look like a valid link.'); }
   if (['http:', 'https:'].includes(parsed.protocol) && !parsed.hostname.includes('.') && parsed.hostname !== 'localhost') throw new Error('That does not look like a valid link.');
-  return s;
+  // The normalised form is pure ASCII (punycode host, percent-encoded path), so it is safe in a
+  // Location header and in QR payloads.
+  return parsed.href;
 }
 
 const esc = (s, re = /[\;,:"]/g) => String(s).replace(re, c => '\\' + c);

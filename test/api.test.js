@@ -2,7 +2,7 @@ import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import http from 'node:http';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -44,12 +44,17 @@ after(() => { proc?.kill('SIGTERM'); rmSync(dir, { recursive: true, force: true 
 const admin = new Client(), alice = new Client(), anon = new Client();
 const pw = 'correct horse battery';
 
-test('first user becomes admin; open registration afterwards', async () => {
+test('first admin needs the setup code; registration closed afterwards', async () => {
   const cfg = await anon.get('/api/config');
   assert.equal(cfg.json.firstRun, true);
-  const r = await admin.post('/api/auth/register', { email: 'root@example.com', name: 'Root', password: pw });
+  const code = readFileSync(join(dir, 'setup-code'), 'utf8').trim();
+  assert.match(code, /^[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/);
+  assert.equal((await new Client().post('/api/auth/register', { email: 'evil@example.com', password: pw })).status, 403, 'no code');
+  assert.equal((await new Client().post('/api/auth/register', { email: 'evil@example.com', password: pw, setupCode: 'AAAA-BBBB-CCCC' })).status, 403, 'wrong code');
+  const r = await admin.post('/api/auth/register', { email: 'root@example.com', name: 'Root', password: pw, setupCode: code.toLowerCase().replace(/-/g, ' ') });
   assert.equal(r.status, 200);
   assert.equal(r.json.user.role, 'admin');
+  assert.equal(existsSync(join(dir, 'setup-code')), false, 'setup code is removed once used');
   assert.equal((await anon.post('/api/auth/register', { email: 'x@example.com', password: pw })).status, 403, 'registration is closed by default');
   await admin.req('PUT', '/api/admin/settings', { registration: 'open' });
   const a = await alice.post('/api/auth/register', { email: 'alice@example.com', name: 'Alice', password: pw });
@@ -100,7 +105,7 @@ test('dynamic code: redirect, analytics, edit destination', async () => {
   await anon.get('/promo-1', { raw: true, headers: { 'User-Agent': 'Googlebot/2.1' } }); // bots are not counted
   const st = await alice.get(`/api/codes/${dynCode.id}/stats?days=7`);
   assert.equal(st.json.total, 2);
-  assert.deepEqual(st.json.countries.find(c => c.k === 'DE'), { k: 'DE', n: 1 });
+  assert.equal(st.json.countries.find(c => c.k === 'DE'), undefined, 'CF-IPCountry is ignored unless TRUST_CLOUDFLARE is on');
   assert.ok(st.json.devices.some(d => d.k === 'Mobile'));
   assert.ok(st.json.os.some(d => d.k === 'iOS') && st.json.os.some(d => d.k === 'Android'));
   assert.ok(st.json.referrers.some(d => d.k === 'news.example.org'));
@@ -117,13 +122,14 @@ test('pause, expiry, password', async () => {
   assert.equal((await anon.get('/promo-1', { raw: true })).status, 503);
   await alice.patch(`/api/codes/${dynCode.id}`, { status: 'active', expiresAt: Date.now() - 1000 });
   assert.equal((await anon.get('/promo-1', { raw: true })).status, 410);
-  await alice.patch(`/api/codes/${dynCode.id}`, { expiresAt: null, password: 'secret1' });
+  assert.equal((await alice.patch(`/api/codes/${dynCode.id}`, { password: 'short1' })).status, 400, 'new code passwords need 8+ characters');
+  await alice.patch(`/api/codes/${dynCode.id}`, { expiresAt: null, password: 'secret12' });
   const gate = await anon.get('/promo-1', { raw: true });
   assert.equal(gate.status, 200);
   assert.match(await gate.text(), /Password required/);
   const wrong = await anon.req('POST', '/promo-1/unlock', 'password=nope', { raw: true, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
   assert.equal(wrong.status, 401);
-  const ok = await anon.req('POST', '/promo-1/unlock', 'password=secret1', { raw: true, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+  const ok = await anon.req('POST', '/promo-1/unlock', 'password=secret12', { raw: true, headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
   assert.equal(ok.status, 303);
   const after = await anon.get('/promo-1', { raw: true });
   assert.equal(after.status, 302);
@@ -139,14 +145,14 @@ test('content pages', async () => {
   const bio = await mk('bio', { name: '<script>alert(1)</script>', links: [{ label: 'Site', url: 'example.com' }] });
   const html = await (await anon.get(`/${bio.slug}`, { raw: true })).text();
   assert.ok(!html.includes('<script>alert'), 'bio page must escape user text');
-  assert.match(html, /href="https:\/\/example\.com"/);
+  assert.match(html, /href="https:\/\/example\.com\/"/);
   const app = await mk('app', { ios: 'https://apps.apple.com/app/id1', android: 'https://play.google.com/store/apps/details?id=x', fallback: 'https://example.com' });
   const ios = await anon.get(`/${app.slug}`, { raw: true, headers: { 'User-Agent': 'iPhone Safari Mobile' } });
   assert.match(ios.headers.get('location'), /apple/);
   const and = await anon.get(`/${app.slug}`, { raw: true, headers: { 'User-Agent': 'Android Chrome Mobile' } });
   assert.match(and.headers.get('location'), /play\.google/);
   const desk = await anon.get(`/${app.slug}`, { raw: true, headers: { 'User-Agent': 'Mozilla/5.0 (X11; Linux x86_64)' } });
-  assert.equal(desk.headers.get('location'), 'https://example.com');
+  assert.equal(desk.headers.get('location'), 'https://example.com/');
   const ev = await mk('event', { title: 'Party', start: '2026-12-31T20:00', end: '2026-12-31T23:30', location: 'Home' });
   assert.match(await (await anon.get(`/${ev.slug}`, { raw: true })).text(), /DTSTART:20261231T200000/);
 });
@@ -296,4 +302,37 @@ test('deleting a code and a user cleans up', async () => {
   const id = (await admin.get('/api/admin/users?q=eve')).json.items[0].id;
   assert.equal((await admin.del(`/api/admin/users/${id}`)).status, 200);
   assert.equal((await eve.get('/api/me')).status, 401);
+});
+
+test('non-ASCII links redirect instead of failing', async () => {
+  const r = await admin.post('/api/codes', { type: 'url', dynamic: true, fields: { url: 'https://example.com/café?q=ü' } });
+  assert.equal(r.status, 200, r.text);
+  assert.equal(r.json.fields.url, 'https://example.com/caf%C3%A9?q=%C3%BC');
+  const hit = await anon.get(`/${r.json.slug}`, { raw: true });
+  assert.equal(hit.status, 302);
+  assert.equal(hit.headers.get('location'), 'https://example.com/caf%C3%A9?q=%C3%BC');
+});
+
+test('one visitor cannot inflate scan counts', async () => {
+  const c = (await admin.post('/api/codes', { type: 'url', dynamic: true, fields: { url: 'https://example.com/rl' } })).json;
+  for (let i = 0; i < 14; i++) {
+    const r = await anon.get(`/${c.slug}`, { raw: true, headers: { 'User-Agent': 'Mozilla/5.0 (iPhone) Mobile Safari' } });
+    assert.equal(r.status, 302, 'the redirect itself is never blocked');
+  }
+  assert.equal((await admin.get(`/api/codes/${c.id}/stats`)).json.total, 10);
+});
+
+test('bad render requests are 400, not 500', async () => {
+  assert.equal((await anon.get('/api/render?data=hi&format=gif')).status, 400);
+  assert.equal((await anon.get(`/api/render?data=${'x'.repeat(1900)}&ecc=H`)).status, 400, 'too much data');
+  const c = (await admin.post('/api/codes', { type: 'text', fields: { text: 'hi' } })).json;
+  assert.equal((await admin.get(`/api/codes/${c.id}/image/gif`)).status, 400);
+});
+
+test('blocked codes cannot be duplicated', async () => {
+  const c = (await admin.post('/api/codes', { type: 'url', dynamic: true, fields: { url: 'https://example.com/blocked' } })).json;
+  await admin.patch(`/api/admin/codes/${c.id}`, { status: 'blocked' });
+  assert.equal((await admin.post(`/api/codes/${c.id}/duplicate`)).status, 403);
+  await admin.patch(`/api/admin/codes/${c.id}`, { status: 'active' });
+  assert.equal((await admin.post(`/api/codes/${c.id}/duplicate`)).status, 200);
 });

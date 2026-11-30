@@ -11,6 +11,9 @@ import { rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 const ALPHABET = 'abcdefghjkmnpqrstuvwxyz23456789';
+// Applies to newly set passwords; codes protected with a shorter password keep working.
+export const CODE_PASSWORD_MIN = 8;
+
 export const RESERVED_SLUGS = new Set(['api', 'static', 'admin', 'health', 'login', 'register', 'robots.txt', 'favicon.ico', 'favicon.svg', 'r', 'p', 'qr', 'app', 'help', 'about', 'terms', 'privacy']);
 
 export function newSlug(len = 7) {
@@ -161,7 +164,7 @@ async function prepareCodeUnchecked(user, input, existing) {
   if (dynamic) {
     if (input.clearPassword) out.pass_hash = null;
     else if (typeof input.password === 'string' && input.password !== '') {
-      if (input.password.length < 4 || input.password.length > 100) throw bad('Passwords for codes need 4–100 characters.');
+      if (input.password.length < CODE_PASSWORD_MIN || input.password.length > 100) throw bad(`Passwords for codes need ${CODE_PASSWORD_MIN}–100 characters.`);
       out.pass_hash = await hashPassword(input.password);
     }
   }

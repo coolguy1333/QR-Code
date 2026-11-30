@@ -7,7 +7,7 @@ import { token, sha256, hashPassword, verifyPassword, passwordProblem, rateLimit
 import { HttpError, bad, notFound, createRouter, readJson, readBody, baseUrl, clientIp, send, hostOf } from './http.js';
 import {
   publicUser, effectiveMaxCodes, requireUser, requireAdmin, startSession, endSession, createUser, registrationMode,
-  checkLogin, normEmail, cleanName, lastActiveAdmin,
+  checkLogin, normEmail, cleanName, lastActiveAdmin, checkSetupCode,
 } from './auth.js';
 import { brief, full, ownCode, prepareCode, insertCode, updateCode, deleteCode, countCodes, assertQuota, payloadOf, removeFile } from './codes.js';
 import { statsFor } from './analytics.js';
@@ -51,10 +51,17 @@ api.post('/api/auth/register', async ctx => {
   const mode = registrationMode();
   if (mode === 'closed') throw new HttpError(403, 'Registration is closed. Ask an administrator for an account.');
   const ip = clientIp(ctx.req);
-  if (!rateLimit(`reg:${ip}`, 8, 3600_000)) throw new HttpError(429, 'Too many sign-ups from this network. Try again later.');
   const b = await readJson(ctx.req, 20_000);
   const first = get('SELECT COUNT(*) AS n FROM users').n === 0;
-  const user = await createUser({ email: b.email, name: b.name, password: b.password, status: !first && mode === 'approval' ? 'pending' : 'active' });
+  if (first) {
+    if (rateLimited(`setup:${ip}`, 10, 3600_000)) throw new HttpError(429, 'Too many attempts. Try again later.');
+    if (!checkSetupCode(b.setupCode)) {
+      rateLimit(`setup:${ip}`, 10, 3600_000);
+      throw new HttpError(403, 'That setup code is not correct. It is printed in the server log when the app starts (and saved in DATA_DIR/setup-code).');
+    }
+  }
+  if (!rateLimit(`reg:${ip}`, 8, 3600_000)) throw new HttpError(429, 'Too many sign-ups from this network. Try again later.');
+  const user = await createUser({ email: b.email, name: b.name, password: b.password, setupOk: first, status: !first && mode === 'approval' ? 'pending' : 'active' });
   audit(user, 'user.register', user.email, user.status);
   if (user.status === 'pending') return { pending: true, message: 'Your account was created and is waiting for an administrator to approve it.' };
   await startSession(ctx.req, ctx.res, user);
@@ -265,7 +272,10 @@ simpleCrud('templates', 'templates', [
 // custom short domains
 // =====================================================================
 const HOST_RE = /^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
-const domainOut = d => ({ id: d.id, host: d.host, verified: !!d.verified, global: !d.user_id, token: d.user_id ? d.token : undefined, txtName: `_qr-verify.${d.host}`, createdAt: d.created_at, userId: d.user_id });
+// A personal domain that was never verified is removed after this long.
+export const UNVERIFIED_DOMAIN_TTL = 7 * 86400_000;
+const domainExpiresAt = d => (d.user_id && !d.verified && !d.verified_at ? d.created_at + UNVERIFIED_DOMAIN_TTL : null);
+const domainOut = d => ({ id: d.id, host: d.host, verified: !!d.verified, global: !d.user_id, token: d.user_id ? d.token : undefined, txtName: `_qr-verify.${d.host}`, createdAt: d.created_at, expiresAt: domainExpiresAt(d), userId: d.user_id });
 
 api.get('/api/domains', ctx => {
   const u = requireUser(ctx);
@@ -288,10 +298,12 @@ api.post('/api/domains/:id/verify', async ctx => {
   const u = requireUser(ctx);
   const d = get('SELECT * FROM domains WHERE id = ? AND user_id = ?', Number(ctx.params.id), u.id);
   if (!d) throw notFound();
+  const exp = domainExpiresAt(d);
+  if (exp && exp < Date.now()) { run('DELETE FROM domains WHERE id = ?', d.id); throw bad('This domain was not verified within 7 days and has been removed. Add it again to get a new TXT record.'); }
   let ok = false;
   try { ok = (await resolveTxt(`_qr-verify.${d.host}`)).some(r => r.join('') === d.token); } catch { /* not found */ }
   if (!ok) throw bad(`We could not find the TXT record. Add a TXT record named _qr-verify.${d.host} with the value ${d.token}, wait a few minutes, then try again.`);
-  run('UPDATE domains SET verified = 1 WHERE id = ?', d.id);
+  run('UPDATE domains SET verified = 1, verified_at = ? WHERE id = ?', Date.now(), d.id);
   return domainOut(get('SELECT * FROM domains WHERE id = ?', d.id));
 });
 api.delete('/api/domains/:id', ctx => { run('DELETE FROM domains WHERE id = ? AND user_id = ?', Number(ctx.params.id), requireUser(ctx).id); return { ok: true }; });
@@ -349,6 +361,7 @@ api.delete('/api/codes/:id', ctx => { deleteCode(ownCode(requireUser(ctx), ctx.p
 api.post('/api/codes/:id/duplicate', async ctx => {
   const u = requireUser(ctx);
   const row = ownCode(u, ctx.params.id, { write: true });
+  if (row.status === 'blocked') throw new HttpError(403, 'An administrator has disabled this code, so it cannot be duplicated.');
   assertQuota(u, 1);
   if (parse(row.fields).file) throw bad('Codes with an uploaded file cannot be duplicated. Upload the file again in a new code.');
   const p = await prepareCode(u, { type: row.type, dynamic: !!row.dynamic, name: `${row.name} (copy)`, fields: parse(row.fields), style: parse(row.style), folderId: row.folder_id, campaignId: row.campaign_id, domainId: row.domain_id });
@@ -448,6 +461,7 @@ export function cleanupOrphans() {
   const days = settings().scanRetentionDays;
   if (days > 0) run('DELETE FROM scans WHERE ts < ?', Date.now() - days * 86400_000);
   run('DELETE FROM sessions WHERE expires_at < ?', Date.now());
+  run('DELETE FROM domains WHERE user_id IS NOT NULL AND verified = 0 AND verified_at IS NULL AND created_at < ?', Date.now() - UNVERIFIED_DOMAIN_TTL);
 }
 
 // =====================================================================
@@ -607,7 +621,7 @@ api.post('/api/admin/domains', A(async ctx => {
 }));
 api.patch('/api/admin/domains/:id', A(async ctx => {
   const b = await readJson(ctx.req, 2000);
-  run('UPDATE domains SET verified = ? WHERE id = ?', b.verified ? 1 : 0, Number(ctx.params.id));
+  run('UPDATE domains SET verified = ?, verified_at = COALESCE(verified_at, ?) WHERE id = ?', b.verified ? 1 : 0, b.verified ? Date.now() : null, Number(ctx.params.id));
   audit(ctx.user, 'domain.verify', String(ctx.params.id), String(!!b.verified));
   return { ok: true };
 }));
