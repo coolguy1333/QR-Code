@@ -1,0 +1,13 @@
+{
+  "$schema": "https://raw.githubusercontent.com/googleapis/release-please/main/schemas/config.json",
+  "bootstrap-sha": "cea545317fe840a1b3611b8235a790b7e89322eb",
+  "include-component-in-tag": false,
+  "include-v-in-tag": true,
+  "packages": {
+    ".": {
+      "release-type": "node",
+      "package-name": "qr-studio",
+      "changelog-path": "CHANGELOG.md"
+    }
+  }
+}
