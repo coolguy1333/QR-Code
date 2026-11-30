@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import { all, get, run } from './db.js';
-import { sha256 } from './security.js';
+import { hmac, rateLimit } from './security.js';
+import { config } from './config.js';
 
 const require = createRequire(import.meta.url);
 let geoip = null;
@@ -35,12 +36,15 @@ export function parseUA(ua = '') {
 const hdr = (req, n) => { const v = req.headers[n]; return v ? String(v) : ''; };
 
 export function geoFor(req, ip) {
-  let country = (hdr(req, 'cf-ipcountry') || hdr(req, 'x-vercel-ip-country') || hdr(req, 'cloudfront-viewer-country') || hdr(req, 'x-country-code')).toUpperCase();
+  // Location headers are only believed when the operator says every request comes through
+  // Cloudflare (TRUST_CLOUDFLARE); otherwise anyone could send them and fake analytics.
+  const cf = config.trustCloudflare;
+  let country = cf ? hdr(req, 'cf-ipcountry').toUpperCase() : '';
   if (!/^[A-Z]{2}$/.test(country) || country === 'XX' || country === 'T1') country = '';
   if (!country && geoip && ip) { try { country = geoip.lookup(ip)?.country || ''; } catch { /* ignore */ } }
   const dec = s => { try { return decodeURIComponent(s); } catch { return s; } };
-  const city = dec(hdr(req, 'cf-ipcity') || hdr(req, 'x-vercel-ip-city')).slice(0, 80);
-  const region = dec(hdr(req, 'cf-region') || hdr(req, 'x-vercel-ip-country-region') || hdr(req, 'cf-region-code')).slice(0, 80);
+  const city = cf ? dec(hdr(req, 'cf-ipcity')).slice(0, 80) : '';
+  const region = cf ? dec(hdr(req, 'cf-region') || hdr(req, 'cf-region-code')).slice(0, 80) : '';
   return { country, city, region };
 }
 
@@ -50,15 +54,19 @@ function referrerHost(req) {
   try { return new URL(r).hostname.replace(/^www\./, '').slice(0, 100) || 'Direct / unknown'; } catch { return 'Direct / unknown'; }
 }
 
-/** Returns the scan record (for webhooks) or null for bots. */
+// One visitor can't inflate a code's numbers: at most this many recorded scans per IP per code.
+export const SCAN_LIMIT = { count: 10, windowMs: 10 * 60_000 };
+
+/** Returns the scan record (for webhooks) or null when not counted (bots, rate limit). */
 export function recordScan(req, ip, code) {
   const ua = hdr(req, 'user-agent');
   const { os, device, browser } = parseUA(ua);
   if (device === 'Bot') return null;
+  if (!rateLimit(`scan:${ip}:${code.id}`, SCAN_LIMIT.count, SCAN_LIMIT.windowMs)) return null;
   const geo = geoFor(req, ip);
   const rec = {
     code_id: code.id, ts: Date.now(),
-    visitor: sha256(`${ip}|${ua}`).slice(0, 16),
+    visitor: hmac(`visitor|${ip}|${ua}`).slice(0, 16), // keyed hash: the raw IP is never stored
     country: geo.country, region: geo.region, city: geo.city,
     device, os, browser,
     referrer: referrerHost(req),

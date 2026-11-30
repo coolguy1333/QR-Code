@@ -14,7 +14,19 @@ export const forbidden = (m = 'You do not have access to that.') => new HttpErro
 export const notFound = (m = 'Not found.') => new HttpError(404, m);
 
 export function clientIp(req) {
+  if (config.trustCloudflare) {
+    const cf = req.headers['cf-connecting-ip'];
+    if (cf) return String(cf).trim();
+  }
   if (config.trustProxy) {
+    if (config.trustProxyHops > 0) {
+      // Each trusted proxy appends the address it received the request from, so the client is
+      // the entry `hops` positions from the right; anything further left can be forged.
+      const chain = String(req.headers['x-forwarded-for'] || '').split(',').map(s => s.trim()).filter(Boolean);
+      const ip = chain[chain.length - config.trustProxyHops];
+      if (ip) return ip;
+      return chain[0] || req.socket.remoteAddress || '';
+    }
     const r = req.headers['x-real-ip'];
     if (r) return String(r).trim();
     const x = req.headers['x-forwarded-for'];
