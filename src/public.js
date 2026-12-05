@@ -145,9 +145,18 @@ function isUnlocked(req, code) {
   return !!v && unsign(v) === String(code.id);
 }
 
-export async function handleScan(req, res, slug) {
+// A user's own custom domain only serves that user's codes (and codes assigned to it), so one
+// user's domain can't be used to serve another user's codes. Site-wide domains (no owner) and
+// the main address serve every code.
+export function servedOn(code, domain) {
+  if (!code) return false;
+  if (!domain || domain.user_id == null) return true;
+  return code.domain_id === domain.id || code.user_id === domain.user_id;
+}
+
+export async function handleScan(req, res, slug, domain = null) {
   const code = get('SELECT c.*, u.status AS owner_status FROM codes c JOIN users u ON u.id = c.user_id WHERE c.slug = ?', slug.toLowerCase());
-  if (!code || !code.dynamic) return renderNotFound(res);
+  if (!code || !code.dynamic || !servedOn(code, domain)) return renderNotFound(res);
   if (code.owner_status !== 'active' || code.status === 'blocked') return messagePage(res, 410, 'QR code disabled', 'This QR code has been disabled by the site administrators.', code.slug);
   if (code.status === 'paused') return messagePage(res, 503, 'Temporarily unavailable', 'The owner of this QR code has paused it. Please try again later.', code.slug);
   if (code.expires_at && code.expires_at < Date.now()) return messagePage(res, 410, 'This QR code has expired', 'The owner set an end date for this code and it has passed.', code.slug);
@@ -203,9 +212,9 @@ export async function handleScan(req, res, slug) {
   }
 }
 
-export async function handleUnlock(req, res, slug) {
+export async function handleUnlock(req, res, slug, domain = null) {
   const code = get('SELECT * FROM codes WHERE slug = ? AND dynamic = 1', slug.toLowerCase());
-  if (!code || !code.pass_hash) return renderNotFound(res);
+  if (!code || !code.pass_hash || !servedOn(code, domain)) return renderNotFound(res);
   const ip = clientIp(req);
   if (!rateLimit(`unlock:${ip}:${code.id}`, 10, 10 * 60_000)) return messagePage(res, 429, 'Too many attempts', 'Please wait a few minutes and try again.', code.slug);
   const form = await readForm(req);
@@ -214,9 +223,9 @@ export async function handleUnlock(req, res, slug) {
   redirect(res, `/${code.slug}`, 303);
 }
 
-export function handleReportForm(req, res, slug, sent = false) {
-  const code = get('SELECT slug, name FROM codes WHERE slug = ? AND dynamic = 1', slug.toLowerCase());
-  if (!code) return renderNotFound(res);
+export function handleReportForm(req, res, slug, domain = null, sent = false) {
+  const code = get('SELECT slug, name, user_id, domain_id FROM codes WHERE slug = ? AND dynamic = 1', slug.toLowerCase());
+  if (!servedOn(code, domain)) return renderNotFound(res);
   baseHeaders(res, CSP_PAGE);
   sendHtml(res, 200, layout({
     title: 'Report a QR code',
@@ -227,15 +236,15 @@ export function handleReportForm(req, res, slug, sent = false) {
   }));
 }
 
-export async function handleReportSubmit(req, res, slug) {
-  const code = get('SELECT id, slug FROM codes WHERE slug = ? AND dynamic = 1', slug.toLowerCase());
-  if (!code) return renderNotFound(res);
+export async function handleReportSubmit(req, res, slug, domain = null) {
+  const code = get('SELECT id, slug, user_id, domain_id FROM codes WHERE slug = ? AND dynamic = 1', slug.toLowerCase());
+  if (!servedOn(code, domain)) return renderNotFound(res);
   const ip = clientIp(req);
   if (!rateLimit(`report:${ip}`, 5, 3600_000)) return messagePage(res, 429, 'Too many reports', 'Please try again later.', code.slug);
   const form = await readForm(req);
   const reason = String(form.reason || '').trim().slice(0, 500);
-  if (!reason) return handleReportForm(req, res, slug);
+  if (!reason) return handleReportForm(req, res, slug, domain);
   run('INSERT INTO reports(code_id,reason,reporter,created_at) VALUES(?,?,?,?)', code.id, reason, '', Date.now());
-  handleReportForm(req, res, slug, true);
+  handleReportForm(req, res, slug, domain, true);
 }
 
