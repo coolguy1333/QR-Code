@@ -293,6 +293,34 @@ test('custom domain scan routing', async () => {
   assert.equal((await viaHost('/api/config', '127.0.0.1')).statusCode, 200);
 });
 
+test('a user custom domain only serves that user\'s codes', async () => {
+  const dana = new Client();
+  assert.equal((await dana.post('/api/auth/register', { email: 'dana@example.com', name: 'Dana', password: pw })).status, 200);
+  const added = await dana.post('/api/domains', { host: 'dana.example.net' });
+  assert.equal(added.status, 200, added.text);
+  assert.equal((await admin.patch(`/api/admin/domains/${added.json.id}`, { verified: true })).status, 200);
+  const own = (await dana.post('/api/codes', { type: 'url', dynamic: true, fields: { url: 'https://example.com/dana' }, domainId: added.json.id, slug: 'dana-own' })).json;
+  const plain = (await dana.post('/api/codes', { type: 'url', dynamic: true, fields: { url: 'https://example.com/dana2' }, slug: 'dana-plain' })).json;
+  assert.ok(own.id && plain.id);
+  const viaHost = (path, host, method = 'GET') => new Promise((resolve, reject) => {
+    const r = http.request({ host: '127.0.0.1', port: PORT, path, method, headers: { Host: host } }, res => { res.resume(); res.on('end', () => resolve(res)); });
+    r.on('error', reject); r.end();
+  });
+  assert.equal((await viaHost('/dana-own', 'dana.example.net')).statusCode, 302);
+  assert.equal((await viaHost('/dana-plain', 'dana.example.net')).statusCode, 302, 'owner codes work on their domain');
+  assert.equal((await viaHost('/dom-test', 'dana.example.net')).statusCode, 404, "other users' codes are not served");
+  assert.equal((await viaHost('/dom-test/report', 'dana.example.net')).statusCode, 404);
+  assert.equal((await viaHost('/dom-test/unlock', 'dana.example.net', 'POST')).statusCode, 404);
+  assert.equal((await viaHost('/dana-own/report', 'dana.example.net')).statusCode, 200);
+  assert.equal((await viaHost('/dom-test', '127.0.0.1')).statusCode, 302, 'main address serves every code');
+  assert.equal((await viaHost('/dana-own', 'go.example.org')).statusCode, 302, 'site-wide domains serve every code');
+});
+
+test('malformed percent-escapes in static paths give 404, not 500', async () => {
+  assert.equal((await anon.get('/static/%E0%A4%A')).status, 404);
+  assert.equal((await anon.get('/static/js/%')).status, 404);
+});
+
 test('deleting a code and a user cleans up', async () => {
   const eve = new Client();
   await eve.post('/api/auth/login', { email: 'eve@example.com', password: pw });
