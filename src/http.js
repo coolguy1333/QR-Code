@@ -177,7 +177,8 @@ const VENDOR = {
 export function serveStatic(req, res, pathname) {
   let file = VENDOR[pathname];
   if (!file) {
-    const rel = normalize(decodeURIComponent(pathname.replace(/^\/static\//, '')));
+    let rel;
+    try { rel = normalize(decodeURIComponent(pathname.replace(/^\/static\//, ''))); } catch { return false; } // malformed %-escape
     file = resolve(PUBLIC_DIR, rel);
     if (!file.startsWith(PUBLIC_DIR + sep)) return false;
   }
