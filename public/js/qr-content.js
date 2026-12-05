@@ -196,8 +196,8 @@ export function safeUrl(u, { schemes = ['http', 'https'] } = {}) {
   return parsed.href;
 }
 
-const esc = (s, re = /[\;,:"]/g) => String(s).replace(re, c => '\\' + c);
-const vEsc = s => String(s ?? '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/;/g, '\;').replace(/,/g, '\\,');
+const esc = (s, re = /[\\;,:"]/g) => String(s).replace(re, c => '\\' + c);
+const vEsc = s => String(s ?? '').replace(/\\/g, '\\\\').replace(/\r?\n/g, '\\n').replace(/;/g, '\\;').replace(/,/g, '\\,');
 const qs = o => Object.entries(o).filter(([, v]) => v !== '' && v != null).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
 
 export function vcardText(f) {

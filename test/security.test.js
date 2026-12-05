@@ -15,7 +15,7 @@ const { geoFor, recordScan, SCAN_LIMIT } = await import('../src/analytics.js');
 const { db, run, get, all } = await import('../src/db.js');
 const { cleanupOrphans, UNVERIFIED_DOMAIN_TTL } = await import('../src/api.js');
 const { renderQR } = await import('../src/qr.js');
-const { safeUrl } = await import('../public/js/qr-content.js');
+const { safeUrl, vcardText, wifiText } = await import('../public/js/qr-content.js');
 const { hmac, sha256 } = await import('../src/security.js');
 
 test.after(() => { db.close(); rmSync(dir, { recursive: true, force: true }); });
@@ -170,4 +170,11 @@ test('safeUrl returns an ASCII-only normalised link', () => {
   assert.equal(safeUrl('https://example.com/café'), 'https://example.com/caf%C3%A9');
   assert.equal(safeUrl('bücher.example/ä'), 'https://xn--bcher-kva.example/%C3%A4');
   assert.equal(safeUrl('https://example.com/a?b=1'), 'https://example.com/a?b=1');
+});
+
+test('vCard and Wi-Fi payloads escape special characters (backslash first)', () => {
+  const vc = vcardText({ first: 'Ada; Countess', last: 'Love,lace', org: 'A\\B\nC' });
+  assert.ok(vc.includes('N:Love\\,lace;Ada\\; Countess;;;'), vc);
+  assert.ok(vc.includes('ORG:A\\\\B\\nC'), vc);
+  assert.equal(wifiText({ ssid: 'a\\b;c', password: 'p:"x', security: 'WPA' }).startsWith('WIFI:T:WPA;S:a\\\\b\\;c;P:p\\:\\"x;'), true);
 });
