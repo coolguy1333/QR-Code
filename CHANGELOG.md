@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.0.4](https://github.com/coolguy1333/QR-Code/compare/v1.0.3...v1.0.4) (2026-12-05)
+
+
+### Bug Fixes
+
+* address review findings (vCard escaping, custom-domain scoping, static paths) ([7ab8eff](https://github.com/coolguy1333/QR-Code/commit/7ab8effefe8224dfa04e4b6422ee83bb1621e7e3))
+* escape semicolons in vCards and backslashes in Wi-Fi codes ([d0ada84](https://github.com/coolguy1333/QR-Code/commit/d0ada84027de54d6900baf3b29e2197e23976902))
+* return 404 for malformed percent-escapes in static paths ([a5b4992](https://github.com/coolguy1333/QR-Code/commit/a5b49922fd85e06c0864f92f3d61e1dc04ebfb6c))
+* serve only the owner's codes on a user's custom domain ([a9fb045](https://github.com/coolguy1333/QR-Code/commit/a9fb045e508f31f5499a689c0c16528d4a391242))
+
 ## [1.0.3](https://github.com/coolguy1333/QR-Code/compare/v1.0.2...v1.0.3) (2026-11-30)
 
 
