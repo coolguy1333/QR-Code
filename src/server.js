@@ -12,12 +12,13 @@ import { resolve } from 'node:path';
 const SLUG_RE = /^\/(?:r\/)?([a-z0-9][a-z0-9_-]{2,40})$/i;
 const SLUG_SUB_RE = /^\/([a-z0-9][a-z0-9_-]{2,40})\/(unlock|report)$/i;
 
-function isCustomHost(host) {
-  if (!host) return false;
+// The verified custom domain this request came in on, or null for the main address.
+function customDomain(host) {
+  if (!host) return null;
   if (config.publicUrl) {
-    try { if (new URL(config.publicUrl).hostname === host) return false; } catch { /* ignore */ }
+    try { if (new URL(config.publicUrl).hostname === host) return null; } catch { /* ignore */ }
   }
-  return !!get('SELECT 1 FROM domains WHERE host = ? AND verified = 1', host);
+  return get('SELECT id, user_id FROM domains WHERE host = ? AND verified = 1', host) ?? null;
 }
 
 function sameOrigin(req) {
@@ -56,7 +57,8 @@ async function dispatch(req, res) {
   const { pathname } = url;
   const method = req.method;
   const host = hostOf(req);
-  const custom = isCustomHost(host);
+  const domain = customDomain(host);
+  const custom = !!domain;
 
   if (pathname === '/api/health' || pathname === '/health') return sendJson(res, 200, { ok: true });
 
@@ -80,14 +82,14 @@ async function dispatch(req, res) {
 
   const sub = SLUG_SUB_RE.exec(pathname);
   if (sub) {
-    if (sub[2] === 'unlock' && method === 'POST') return handleUnlock(req, res, sub[1]);
+    if (sub[2] === 'unlock' && method === 'POST') return handleUnlock(req, res, sub[1], domain);
     if (sub[2] === 'report') {
-      if (method === 'POST') return handleReportSubmit(req, res, sub[1]);
-      return handleReportForm(req, res, sub[1]);
+      if (method === 'POST') return handleReportSubmit(req, res, sub[1], domain);
+      return handleReportForm(req, res, sub[1], domain);
     }
   }
   const m = SLUG_RE.exec(pathname);
-  if (m && (method === 'GET' || method === 'HEAD')) return handleScan(req, res, m[1]);
+  if (m && (method === 'GET' || method === 'HEAD')) return handleScan(req, res, m[1], domain);
 
   if (method === 'GET' || method === 'HEAD') {
     baseHeaders(res, CSP_PAGE);
