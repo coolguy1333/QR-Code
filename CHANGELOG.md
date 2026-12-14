@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.5](https://github.com/coolguy1333/QR-Code/compare/v1.0.4...v1.0.5) (2026-12-14)
+
+
+### Bug Fixes
+
+* replace personal email with routing address ([d593816](https://github.com/coolguy1333/QR-Code/commit/d59381633f33f44d75464d1411491bb828daf830))
+* replace personal email with routing address ([7466694](https://github.com/coolguy1333/QR-Code/commit/74666941a817152e28047a3b30deb1b1c5081f2a))
+
 ## [1.0.4](https://github.com/coolguy1333/QR-Code/compare/v1.0.3...v1.0.4) (2026-12-05)
 
 
