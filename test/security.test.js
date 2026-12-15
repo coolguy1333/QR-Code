@@ -77,7 +77,7 @@ test('client IP: valid IPv6 addresses are accepted from forwarded headers', () =
 });
 
 test('webhooks: private, benchmark and NAT64 addresses are refused', async () => {
-  for (const ip of ['10.1.2.3', '127.0.0.1', '169.254.169.254', '172.20.0.1', '192.168.1.1', '100.64.0.1', '198.18.0.1', '198.19.255.255', '0.0.0.0', '224.0.0.1', '::1', 'fd00::1', 'fe80::1', '::ffff:10.0.0.1', '64:ff9b::a00:1', '64:ff9b::808:808']) {
+  for (const ip of ['10.0.0.3', '127.0.0.1', '169.254.169.254', '172.20.0.1', '192.168.1.1', '100.64.0.1', '198.18.0.1', '198.19.255.255', '0.0.0.0', '224.0.0.1', '::1', 'fd00::1', 'fe80::1', '::ffff:10.0.0.1', '64:ff9b::a00:1', '64:ff9b::808:808']) {
     assert.equal(privateAddr(ip), true, ip);
   }
   for (const ip of ['8.8.8.8', '1.1.1.1', '198.20.0.1', '2606:4700::1111']) assert.equal(privateAddr(ip), false, ip);
