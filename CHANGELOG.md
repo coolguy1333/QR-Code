@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.6](https://github.com/coolguy1333/QR-Code/compare/v1.0.5...v1.0.6) (2026-12-15)
+
+
+### Bug Fixes
+
+* remove owner-specific setup details ([18382cb](https://github.com/coolguy1333/QR-Code/commit/18382cb07b430d052e0c9eff8d71ee853e8ad9c7))
+* remove owner-specific setup details ([3a8996d](https://github.com/coolguy1333/QR-Code/commit/3a8996db98b36bf64a1aadaccae426f6a70da66b))
+
 ## [1.0.5](https://github.com/coolguy1333/QR-Code/compare/v1.0.4...v1.0.5) (2026-12-14)
 
 
