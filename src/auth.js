@@ -108,7 +108,9 @@ export async function createUser({ email, name, password, role, status, setupOk 
       if (first && !setupOk) throw new HttpError(403, 'Enter the setup code from the server log to create the first administrator.');
       const r = run('INSERT INTO users(email,name,pass_hash,role,status,created_at) VALUES(?,?,?,?,?,?)',
         email, cleanName(name) || email.split('@')[0], hash,
-        role || (first || config.adminEmails.includes(email) ? 'admin' : 'user'),
+        // Only the setup-code holder or an administrator (role) makes an admin. Sign-up never checks that the
+        // person owns the email, so no email list may grant admin here.
+        role || (first ? 'admin' : 'user'),
         status || 'active', Date.now());
       return get('SELECT * FROM users WHERE id = ?', r.lastInsertRowid);
     });

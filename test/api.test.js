@@ -35,7 +35,7 @@ class Client {
 }
 
 before(async () => {
-  proc = spawn(process.execPath, ['src/server.js'], { env: { ...process.env, PORT: String(PORT), DATA_DIR: dir, HOST: '127.0.0.1', PUBLIC_URL: '', ADMIN_EMAILS: '' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  proc = spawn(process.execPath, ['src/server.js'], { env: { ...process.env, PORT: String(PORT), DATA_DIR: dir, HOST: '127.0.0.1', PUBLIC_URL: '', ADMIN_EMAILS: 'alice@example.com' }, stdio: ['ignore', 'pipe', 'pipe'] });
   for (let i = 0; i < 60; i++) { try { const r = await fetch(`${BASE}/health`); if (r.ok) return; } catch { /* wait */ } await new Promise(r => setTimeout(r, 100)); }
   throw new Error('server did not start');
 });
@@ -58,7 +58,7 @@ test('first admin needs the setup code; registration closed afterwards', async (
   assert.equal((await anon.post('/api/auth/register', { email: 'x@example.com', password: pw })).status, 403, 'registration is closed by default');
   await admin.req('PUT', '/api/admin/settings', { registration: 'open' });
   const a = await alice.post('/api/auth/register', { email: 'alice@example.com', name: 'Alice', password: pw });
-  assert.equal(a.json.user.role, 'user');
+  assert.equal(a.json.user.role, 'user', 'a leftover ADMIN_EMAILS (alice is listed) must not make a sign-up an admin');
   assert.equal((await anon.post('/api/auth/register', { email: 'bad', password: pw })).status, 400);
   assert.equal((await anon.post('/api/auth/register', { email: 'alice@example.com', password: pw })).status, 409);
   assert.equal((await anon.post('/api/auth/register', { email: 'x@example.com', password: 'short' })).status, 400);

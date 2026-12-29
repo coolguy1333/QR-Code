@@ -17,7 +17,6 @@ export const config = {
   // when every request reaches the app through Cloudflare, otherwise clients can forge them.
   trustCloudflare: bool(env.TRUST_CLOUDFLARE, false),
   siteName: (env.SITE_NAME || 'QR Studio').slice(0, 60),
-  adminEmails: (env.ADMIN_EMAILS || '').split(/[\s,;]+/).map(s => s.trim().toLowerCase()).filter(Boolean),
   maxUploadBytes: 15 * 1024 * 1024,
   maxJsonBytes: 3 * 1024 * 1024,
 };
