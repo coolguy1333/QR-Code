@@ -18,13 +18,13 @@ A free, self-hosted QR code site: generator, dynamic codes with analytics, bulk 
 | **Scanner** | Camera or image upload, runs entirely in the browser |
 | **Admin** | Overview, users (approve, suspend, roles, per-user limits, password reset, sign-out-everywhere, delete), all codes (block/delete), abuse reports, site-wide domains, settings (registration mode, limits, announcement, blocked destination hosts, retention), audit log |
 
-**First run:** when there is no account yet, the server prints a one-time **setup code** in its log (also saved as `setup-code` in the data folder). Open the site, choose **Create account** and enter the code: that account becomes the administrator. Emails listed in `ADMIN_EMAILS` also become administrators when they register. Public sign-up is **closed by default**: visitors can use the generator and scanner without an account, only the admin signs in (and adds other users, or opens registration, in **Admin**).
+**First run:** when there is no account yet, the server prints a one-time **setup code** in its log (also saved as `setup-code` in the data folder). Open the site, choose **Create account** and enter the code: that account becomes the administrator. More administrators are made in **Admin** (add a user with the admin role, or change a user's role); signing up never makes an administrator. Public sign-up is **closed by default**: visitors can use the generator and scanner without an account, only the admin signs in (and adds other users, or opens registration, in **Admin**).
 
 ## Deploy on WebManager
 
 1. Enable app hosting on the server (`sudo bash deploy/debian/enable-apps.sh` in WebManager) and make sure you have a deployment domain.
 2. In WebManager add this repository under **Sources**, choose the folder, and click **Deploy as an app**.
-3. Optionally set `SITE_NAME` and `ADMIN_EMAILS` on the **Variables** page.
+3. Optionally set `SITE_NAME` on the **Variables** page.
 4. Copy the setup code from the app's log, open the app's address and create your account with it: you are the administrator.
 
 Data (SQLite database, uploaded files, signing key) lives in `/data`, which WebManager backs up before each restart.
@@ -72,7 +72,6 @@ Requires Node ≥ 22.13 (uses the built-in `node:sqlite`). Server-side PNG/JPG r
 | `TRUST_PROXY_HOPS` | `0` | With `TRUST_PROXY`: number of proxies that append to `X-Forwarded-For`; the client IP is taken that many entries from the right. `0` uses `X-Real-IP`, then the left-most entry |
 | `TRUST_CLOUDFLARE` | `false` | Trust `CF-Connecting-IP` and Cloudflare location headers. Only when all traffic comes through Cloudflare |
 | `SITE_NAME` | `QR Studio` | Default site name |
-| `ADMIN_EMAILS` | – | Emails that become admin on registration |
 
 ## Security notes
 

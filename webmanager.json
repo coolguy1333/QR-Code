@@ -7,10 +7,6 @@
       "name": "SITE_NAME",
       "description": "Name shown in the header and on hosted pages. Can also be changed later in the admin settings.",
       "default": "QR Studio"
-    },
-    {
-      "name": "ADMIN_EMAILS",
-      "description": "Optional. Comma-separated email addresses that become administrators when they register. The first administrator is created with the one-time setup code printed in the app's log on first run (also saved as setup-code in the data folder)."
     }
   ]
 }

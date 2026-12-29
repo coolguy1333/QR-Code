@@ -9,7 +9,6 @@ services:
       PUBLIC_URL: "https://qr.example.com"   # the address people scan; change this
       TRUST_PROXY: "true"                    # set to "false" if nothing sits in front of the app
       # SITE_NAME: "QR Studio"
-      # ADMIN_EMAILS: "you@example.com"
     volumes:
       - qr-data:/data
 
