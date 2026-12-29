@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.0.7](https://github.com/coolguy1333/QR-Code/compare/v1.0.6...v1.0.7) (2026-12-29)
+
+
+### Bug Fixes
+
+* stop ADMIN_EMAILS from granting admin on public sign-up ([66ee453](https://github.com/coolguy1333/QR-Code/commit/66ee453ee7ff41cb8c1b2a2e1d4e8e4b8fad19ab))
+* stop ADMIN_EMAILS from granting admin on public sign-up ([2ce1261](https://github.com/coolguy1333/QR-Code/commit/2ce12613fea159fe5411a4740a81c8fdbdbe3b69))
+
 ## [1.0.6](https://github.com/coolguy1333/QR-Code/compare/v1.0.5...v1.0.6) (2026-12-15)
 
 
